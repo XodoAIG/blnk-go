@@ -1,5 +1,31 @@
 # Release Notes
 
+## v1.7.0 — Blnk Core 0.15.9
+
+### Blnk Core 0.15.9 alignment
+
+- **Fix: `Metadata.UpdateMetadata` returned empty metadata.** The response is now read from `meta_data`, the key Core sends.
+- **Pagination.** New `ListWithOptions(*ListOptions{Limit, Offset})` on `Ledger`, `LedgerBalance` and `Transaction`. `List()` keeps its v1.6.0 signature, so interfaces and method values that use it still match. Identities have no `ListWithOptions`, because Core 0.15.9 ignores `limit` and `offset` on `GET /identities`. Use `Identity.Filter` to page them.
+- **Balance monitor trigger (Core 0.15.7+).** `MonitorData.Trigger` takes `MonitorTriggerEdge` (Core's default) or `MonitorTriggerLevel`. Responses include `ConditionState` and `Condition.PreciseValue`.
+- **`BalanceMonitor.UpdatePartial` (Core 0.15.9+).** It sends only the fields set on `UpdateMonitorRequest`, so a threshold can be moved to 0 and a description cleared on purpose. It returns Core's message and `PrecisionUnchanged`. `BalanceMonitor.Update` is deprecated: Core never returned the monitor from it, so its result was always empty.
+- **Fractional monitor thresholds.** `MonitorCondition.DecimalValue` sends a threshold such as `100.50` on create, in place of the whole-number `Value`. `Threshold()` reads either. Before this, `BalanceMonitor.Get`, `List` and `ListByBalanceID` failed with `cannot unmarshal number 100.5 into ... int64` on any monitor with a fractional threshold. They now decode it into `DecimalValue`, and `Value` keeps the whole part. Whole-number thresholds encode and decode exactly as before.
+- **Idempotent commit and void (Core 0.15.7+).** `UpdateStatus.Reference` makes a commit or void idempotent by reference. A blank reference, or one with leading or trailing whitespace, is rejected before sending, so retry keys stay exact. Leave it empty to skip idempotency.
+- **`CreateTransactionRequest.OverdraftLimit`** caps an overdraft when `AllowOverdraft` is true. A negative, NaN or infinite limit is rejected before sending; Core 0.15.9 would fail the post as `TXN_INSUFFICIENT_FUNDS`. `0` means no limit and is omitted.
+- **More transaction response fields.** `Transaction` now decodes `Hash`, `AmountString`, `Inflight`, `AllowOverdraft`, `OverdraftLimit`, `ScheduledFor`, `InflightExpiryDate` and `InflightCommitDate`.
+- **`GetBalanceRequest.Include`** embeds the identity and ledger (`BalanceIncludeIdentity`, `BalanceIncludeLedger`) in `LedgerBalance.Identity` and `LedgerBalance.Ledger`.
+- **`FilterParams.LogicalOperator`** joins filters with `LogicalAnd` or `LogicalOr`.
+- **Deprecated, still present:** `ParentTransaction.Rate`, `Source.Narration` and `LedgerBalance.CurrencyMultiplier`, which Core no longer has.
+
+### Security: resource IDs in request paths
+
+Methods that put a caller-supplied value into the URL path now validate and escape it. Before, an app that passed a user-controlled ID into the SDK could have its `X-Blnk-Key` sent to a different Core route, for example `Transaction.Refund("../search/reindex")` sent `POST /search/reindex`. On a Cloud Proxy base, `%2e%2e` got past the `/proxy/` check.
+
+- **Stricter IDs.** IDs, balance indicators and currencies, tokenize field names, the search resource and the metadata entity ID now return an error, without sending a request, when the value is empty, `.` or `..`, or contains `/`, `\`, `?`, `#`, `%` or a control character. Other characters, including spaces and Unicode, are percent-escaped. Blnk IDs (`ldg_…`, `txn_…`, `idt_…`) and indicators such as `@World` are unaffected.
+- **Empty IDs.** An empty ID now returns an error in every method. Before, some methods sent the request to the collection path instead (for example `identities/`).
+- **`GetByReference`.** References are still free-form: `/`, `%`, spaces and Unicode are escaped. A reference that is `.` or `..`, or whose `/`-separated parts include `.` or `..` (for example `a/../b`), now returns an error.
+- **`NewRequest`.** Endpoints containing a `.` or `..` segment, including percent-encoded forms such as `%2e%2e`, return an `escapes the configured base URL` error.
+- **`GetHistorical`.** The timestamp is now query-escaped, so a positive offset such as `+02:00` reaches Core intact instead of being decoded as a space.
+
 ## v1.6.0
 
 v1.6.0 stays on the v1 line. `client.BaseURL` and `client.ApiKey` keep their existing pointer behavior.

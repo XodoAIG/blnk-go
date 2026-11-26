@@ -57,10 +57,10 @@ git clone https://github.com/blnkfinance/blnk && cd blnk
 Install the Blnk Go SDK in your project:
 
 ```bash
-go get github.com/blnkfinance/blnk-go@v1.6.0
+go get github.com/blnkfinance/blnk-go@v1.7.0
 ```
 
-`v1.6.0` is the latest released SDK. It adds Cloud Proxy (`WithInstanceID`) and targets **Blnk Core 0.15.4**. See [RELEASE.md](RELEASE.md) for the Cloud Proxy notes, the 78-code error catalogue (`ACC_GENERATION_FAILED` omitted), and Core 0.15.4 routing changes.
+`v1.7.0` targets **Blnk Core 0.15.9** and includes Cloud Proxy support. See [RELEASE.md](RELEASE.md) for monitor updates, inflight idempotency, overdraft limits, expanded balances, pagination, and Core compatibility details.
 
 ### Step 3: Setting Up Configuration
 
@@ -247,6 +247,12 @@ if err != nil {
 
 fmt.Printf("Ledgers: %+v\n", ledgers)
 fmt.Printf("Status Code: %d\n", resp.StatusCode)
+```
+
+To page through results, use `ListWithOptions`. `Ledger`, `LedgerBalance` and `Transaction` have it. Core 0.15.9 ignores `limit` and `offset` on `GET /identities`, so page identities with `Identity.Filter` instead:
+
+```go
+page2, resp, err := client.Ledger.ListWithOptions(&blnkgo.ListOptions{Limit: 50, Offset: 50})
 ```
 
 For structured queries, use `Ledger.Filter` instead.
@@ -731,10 +737,13 @@ monitorBody := blnkgo.MonitorData{
     Condition: blnkgo.MonitorCondition{
         Field:     "balance",
         Operator:  blnkgo.MonitorConditionOperatorLessThan,
-        Value:     10000, // $100.00 with precision 100
+        Value:     100, // $100.00; Core stores 100 × Precision = 10000 minor units
         Precision: 100,
     },
     CallBackURL: "https://your-app.com/webhook/balance-alert",
+    // Edge (Core's default) alerts once each time the condition becomes true.
+    // Level alerts on every balance update while it holds (Core 0.15.7+).
+    Trigger: blnkgo.MonitorTriggerEdge,
 }
 
 monitor, resp, err := client.BalanceMonitor.Create(monitorBody)
@@ -757,6 +766,23 @@ if err != nil {
 
 fmt.Printf("Monitors: %+v\n", monitors)
 fmt.Printf("Status Code: %d\n", resp.StatusCode)
+```
+
+For a fractional threshold such as $100.50, set `DecimalValue: &v` (with `v := 100.50`) instead of `Value`. Read a monitor's threshold with `monitor.Condition.Threshold()`, which works for both.
+
+Update only the fields you set with `UpdatePartial`. Core 0.15.9 keeps every field the request leaves out:
+
+```go
+newDescription := "Alert when balance falls below $50"
+newValue := 50.0 // $50.00 in major units
+updated, resp, err := client.BalanceMonitor.UpdatePartial(monitor.MonitorID, blnkgo.UpdateMonitorRequest{
+    Description: &newDescription,
+    Condition:   &blnkgo.UpdateMonitorCondition{Value: &newValue},
+})
+if err != nil {
+    log.Fatal(err)
+}
+fmt.Println(updated.Message) // BalanceMonitor updated successfully
 ```
 
 Delete a balance monitor (Core 0.15.0+):

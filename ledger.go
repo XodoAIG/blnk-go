@@ -24,8 +24,20 @@ type UpdateLedgerRequest struct {
 	Name string `json:"name"`
 }
 
+// List returns ledgers via GET /ledgers, using Core's default page
+// (limit=10, offset=0). Use ListWithOptions to page through results.
 func (s *LedgerService) List() ([]Ledger, *http.Response, error) {
-	req, err := s.client.NewRequest("ledgers", http.MethodGet, nil)
+	return s.ListWithOptions(nil)
+}
+
+// ListWithOptions returns ledgers via GET /ledgers with optional
+// pagination. A nil opts, or zero Limit and Offset, uses Core's default page.
+func (s *LedgerService) ListWithOptions(opts *ListOptions) ([]Ledger, *http.Response, error) {
+	q, err := listQuery(opts)
+	if err != nil {
+		return nil, nil, err
+	}
+	req, err := s.client.NewRequest("ledgers", http.MethodGet, q)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -41,7 +53,10 @@ func (s *LedgerService) Get(id string) (*Ledger, *http.Response, error) {
 	if id == "" {
 		return nil, nil, fmt.Errorf("invalid: id is required")
 	}
-	u := fmt.Sprintf("ledgers/%s", id)
+	u, err := endpointPath("ledgers/%s", id)
+	if err != nil {
+		return nil, nil, err
+	}
 	req, err := s.client.NewRequest(u, http.MethodGet, nil)
 	if err != nil {
 		return nil, nil, err
@@ -78,7 +93,10 @@ func (s *LedgerService) Update(id string, body UpdateLedgerRequest) (*Ledger, *h
 	if body.Name == "" {
 		return nil, nil, fmt.Errorf("invalid: name is required")
 	}
-	u := fmt.Sprintf("ledgers/%s", id)
+	u, err := endpointPath("ledgers/%s", id)
+	if err != nil {
+		return nil, nil, err
+	}
 	req, err := s.client.NewRequest(u, http.MethodPut, body)
 	if err != nil {
 		return nil, nil, err
